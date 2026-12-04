@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Mio Finance</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="form-view">
+    <h1>Yangi yozuv</h1>
+
+    <div class="segmented" role="radiogroup" aria-label="Tur">
+      <button type="button" class="seg" data-type="kirim" role="radio" aria-checked="true">Kirim</button>
+      <button type="button" class="seg" data-type="chiqim" role="radio" aria-checked="false">Chiqim</button>
+    </div>
+
+    <label class="field">
+      <span>Sana</span>
+      <input id="date" type="date" required />
+    </label>
+
+    <label class="field">
+      <span>Summa</span>
+      <div class="amount-wrap">
+        <input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="0" />
+        <span id="currency" class="suffix"></span>
+      </div>
+    </label>
+
+    <label class="field">
+      <span id="category-label">Kirim manbai</span>
+      <select id="category" required></select>
+    </label>
+
+    <label class="field">
+      <span>Izoh <em>(ixtiyoriy)</em></span>
+      <textarea id="comment" rows="2" maxlength="300" placeholder="Masalan: dekabr oyi uchun"></textarea>
+    </label>
+
+    <p id="error" class="error" hidden></p>
+    <p id="notice" class="notice" hidden></p>
+
+    <!-- Telegram ichida MainButton ishlatiladi, brauzerda shu tugma ko'rinadi -->
+    <button id="submit" type="button" class="primary" hidden>Yuborish</button>
+  </main>
+
+  <section id="done-view" hidden>
+    <div class="check" aria-hidden="true">✓</div>
+    <h1>Qo'shildi</h1>
+    <p id="done-summary"></p>
+    <button id="again" type="button" class="primary">Yana qo'shish</button>
+    <button id="close" type="button" class="ghost">Yopish</button>
+  </section>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
