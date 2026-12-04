@@ -8,34 +8,36 @@
  *
  * Script Properties (Project Settings → Script properties):
  *   BOT_TOKEN        — @BotFather bergan token (majburiy)
- *   SPREADSHEET_ID   — jadval ID'si, linkdagi /d/<ID>/edit (majburiy)
+ *   SPREADSHEET_ID   — jadval ID'si, linkdagi /d/<ID>/edit
+ *                      (skript jadvalning o'zidan ochilgan bo'lsa, shart emas)
  *   GROUP_CHAT_ID    — guruh ID'si, masalan -1001234567890 (majburiy)
  *   WEBAPP_URL       — Mini App manzili (setupBot uchun)
  *   ALLOWED_USER_IDS — vergul bilan Telegram user ID'lar; bo'sh bo'lsa hamma qo'sha oladi
  */
 
 // ===================== Jadval tuzilishi =====================
-// Haqiqiy jadvalga moslash uchun faqat shu yerni o'zgartiring.
-var SHEET_NAME = 'Hisobot';
-var CATEGORIES_SHEET_NAME = 'Kategoriyalar';
+// «Тест BEAUTY сотув общий 2026» jadvaliga moslangan.
+// Mini App faqat A–F ustunlariga yozadi; G/H dagi formulalarga tegmaydi.
 var CURRENCY = "so'm";
 
-// Ustunlar tartibi: chapdan o'ngga. Har biri yozuvdan bitta qiymat oladi.
-var COLUMNS = [
-  { header: 'Sana',            value: function (r) { return r.date; },        format: 'dd.mm.yyyy' },
-  { header: 'Tur',             value: function (r) { return r.typeLabel; } },
-  { header: 'Kategoriya',      value: function (r) { return r.category; } },
-  { header: 'Summa',           value: function (r) { return r.amount; },      format: '#,##0' },
-  { header: 'Izoh',            value: function (r) { return r.comment; } },
-  { header: 'Kiritdi',         value: function (r) { return r.userName; } },
-  { header: 'Telegram ID',     value: function (r) { return r.userId; } },
-  { header: 'Kiritilgan vaqt', value: function (r) { return r.createdAt; },   format: 'dd.mm.yyyy hh:mm' },
-];
-
-var DEFAULT_CATEGORIES = {
-  kirim: ['Telegram', 'Instagram', 'Reklama', "Mijozlardan to'lov", 'Boshqa'],
-  chiqim: ['Ish haqi', 'Reklama', 'Ijara', 'Kommunal', 'Transport', 'Boshqa'],
+var SHEETS = {
+  kirim: {
+    name: 'Доход',
+    // A Сана | B Сумма | C Касса | D Тип дохода | E Регион | F Коммент
+    row: function (r) { return [r.date, r.amount, '', r.category, '', r.comment]; },
+  },
+  chiqim: {
+    name: 'Расход',
+    // A Сана | B Сумма | C Тип выхода | D Категории | E Подкатегории | F Коммент
+    row: function (r) { return [r.date, r.amount, '', r.category, r.subcategory, r.comment]; },
+  },
 };
+var DATE_FORMAT = 'dd.mm.yyyy';
+var AMOUNT_FORMAT = '#,##0';
+
+// «Справочный» varag'i: A — Доход turlari, B — Расход kategoriyalari,
+// C/D — Категория → Подкатегория juftlari.
+var LOOKUP_SHEET_NAME = 'Справочный';
 
 var MAX_INIT_DATA_AGE_SEC = 24 * 60 * 60;
 
@@ -44,7 +46,11 @@ var MAX_INIT_DATA_AGE_SEC = 24 * 60 * 60;
 function doGet(e) {
   var action = e && e.parameter && e.parameter.action;
   if (action === 'categories') {
-    return json_({ ok: true, categories: readCategories_() });
+    try {
+      return json_({ ok: true, categories: readCategories_() });
+    } catch (err) {
+      return json_({ ok: false, error: err.message });
+    }
   }
   return json_({ ok: true, service: 'mio-finance' });
 }
@@ -94,9 +100,17 @@ function buildRecord_(body, user) {
   var amount = Number(body.amount);
   if (!isFinite(amount) || amount <= 0) throw new Error("Summa noto'g'ri");
 
-  var category = String(body.category || '').trim();
-  var allowed = readCategories_()[type] || [];
-  if (allowed.indexOf(category) === -1) throw new Error("Kategoriya noto'g'ri");
+  // Qiymatlar «Справочный» dagidek aynan yoziladi (oxiridagi bo'shliq bilan ham),
+  // aks holda jadvaldagi ochiluvchi ro'yxat uni rad etadi.
+  var cats = readCategories_();
+  var category = String(body.category || '');
+  if ((cats[type] || []).indexOf(category) === -1) throw new Error("Kategoriya noto'g'ri");
+
+  var subcategory = '';
+  if (type === 'chiqim' && body.subcategory) {
+    subcategory = String(body.subcategory);
+    if ((cats.sub[category] || []).indexOf(subcategory) === -1) throw new Error("Podkategoriya noto'g'ri");
+  }
 
   var name = [user.first_name, user.last_name].filter(Boolean).join(' ');
   return {
@@ -104,6 +118,7 @@ function buildRecord_(body, user) {
     type: type,
     typeLabel: type === 'kirim' ? 'Kirim' : 'Chiqim',
     category: category,
+    subcategory: subcategory,
     amount: amount,
     comment: String(body.comment || '').trim().slice(0, 300),
     userId: user.id,
@@ -113,56 +128,72 @@ function buildRecord_(body, user) {
   };
 }
 
+/**
+ * Yozuvni A ustunidagi (Сана) birinchi bo'sh qatorga yozadi.
+ * appendRow ishlatilmaydi: G/H ustunlaridagi formulalar pastgacha cho'zilgan,
+ * appendRow qatorni ularning tagiga tashlab yuborardi.
+ */
 function appendRow_(record) {
+  var cfg = SHEETS[record.type];
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var sheet = getOrCreateSheet_(SHEET_NAME, COLUMNS.map(function (c) { return c.header; }));
-    var row = COLUMNS.map(function (c) { return c.value(record); });
-    sheet.appendRow(row);
-    var last = sheet.getLastRow();
-    COLUMNS.forEach(function (c, i) {
-      if (c.format) sheet.getRange(last, i + 1).setNumberFormat(c.format);
-    });
+    var sheet = spreadsheet_().getSheetByName(cfg.name);
+    if (!sheet) throw new Error('"' + cfg.name + '" varag\'i topilmadi');
+
+    var values = cfg.row(record);
+    var rowIndex = firstEmptyRow_(sheet);
+    var range = sheet.getRange(rowIndex, 1, 1, values.length);
+    range.setValues([values]);
+    sheet.getRange(rowIndex, 1).setNumberFormat(DATE_FORMAT);
+    sheet.getRange(rowIndex, 2).setNumberFormat(AMOUNT_FORMAT);
+    SpreadsheetApp.flush();
+    return rowIndex;
   } finally {
     lock.releaseLock();
   }
 }
 
+/** A ustunidagi oxirgi to'ldirilgan katakdan keyingi qator (sarlavha 1-qatorda). */
+function firstEmptyRow_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return 2;
+  var colA = sheet.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = colA.length - 1; i >= 0; i--) {
+    if (colA[i][0] !== '' && colA[i][0] !== null) return i + 3;
+  }
+  return 2;
+}
+
 // ===================== Kategoriyalar =====================
-// "Kategoriyalar" varag'i: A ustuni — Tur (Kirim/Chiqim), B ustuni — Kategoriya.
-// Varaq bo'lmasa, standart ro'yxat bilan yaratiladi.
 
+/**
+ * «Справочный» varag'idan ro'yxatlarni o'qiydi:
+ *   { kirim: [...], chiqim: [...], sub: { 'Офис': ['Снобжения', ...], ... } }
+ * Qiymatlar o'zgartirilmaydi (bo'shliqlar ham), chunki jadvalga aynan shunday yoziladi.
+ */
 function readCategories_() {
-  var sheet = spreadsheet_().getSheetByName(CATEGORIES_SHEET_NAME);
-  if (!sheet) return DEFAULT_CATEGORIES;
+  var sheet = spreadsheet_().getSheetByName(LOOKUP_SHEET_NAME);
+  if (!sheet) throw new Error('"' + LOOKUP_SHEET_NAME + '" varag\'i topilmadi');
 
-  var result = { kirim: [], chiqim: [] };
-  var rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues() : [];
-  rows.forEach(function (r) {
-    var t = String(r[0]).trim().toLowerCase();
-    var name = String(r[1]).trim();
-    if (!name) return;
-    if (t === 'kirim') result.kirim.push(name);
-    else if (t === 'chiqim') result.chiqim.push(name);
+  var result = { kirim: [], chiqim: [], sub: {} };
+  var last = sheet.getLastRow();
+  if (last < 2) return result;
+
+  sheet.getRange(2, 1, last - 1, 4).getValues().forEach(function (r) {
+    var income = String(r[0]), expense = String(r[1]), cat = String(r[2]), sub = String(r[3]);
+    if (income.trim()) pushUnique_(result.kirim, income);
+    if (expense.trim()) pushUnique_(result.chiqim, expense);
+    if (cat.trim() && sub.trim()) {
+      result.sub[cat] = result.sub[cat] || [];
+      pushUnique_(result.sub[cat], sub);
+    }
   });
   return result;
 }
 
-function createCategoriesSheet() {
-  var ss = spreadsheet_();
-  if (ss.getSheetByName(CATEGORIES_SHEET_NAME)) {
-    console.log('"' + CATEGORIES_SHEET_NAME + '" varag\'i allaqachon bor.');
-    return;
-  }
-  var sheet = ss.insertSheet(CATEGORIES_SHEET_NAME);
-  var rows = [['Tur', 'Kategoriya']];
-  DEFAULT_CATEGORIES.kirim.forEach(function (c) { rows.push(['Kirim', c]); });
-  DEFAULT_CATEGORIES.chiqim.forEach(function (c) { rows.push(['Chiqim', c]); });
-  sheet.getRange(1, 1, rows.length, 2).setValues(rows);
-  sheet.getRange(1, 1, 1, 2).setFontWeight('bold');
-  sheet.setFrozenRows(1);
-  console.log('"' + CATEGORIES_SHEET_NAME + '" varag\'i yaratildi.');
+function pushUnique_(arr, v) {
+  if (arr.indexOf(v) === -1) arr.push(v);
 }
 
 // ===================== Telegram =====================
@@ -180,7 +211,8 @@ function details_(r) {
   var icon = r.type === 'kirim' ? '🟢' : '🔴';
   var lines = [
     '📅 Sana: ' + Utilities.formatDate(r.date, Session.getScriptTimeZone(), 'dd.MM.yyyy'),
-    icon + ' ' + r.typeLabel + ' · ' + escape_(r.category),
+    icon + ' ' + r.typeLabel + ' · ' + escape_(r.category.trim()) +
+      (r.subcategory ? ' › ' + escape_(r.subcategory.trim()) : ''),
     '💰 Summa: <b>' + formatAmount_(r.amount) + ' ' + CURRENCY + '</b>',
   ];
   if (r.comment) lines.push('📝 Izoh: ' + escape_(r.comment));
@@ -294,18 +326,11 @@ function testGroupMessage() {
 // ===================== Yordamchilar =====================
 
 function spreadsheet_() {
-  return SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
-}
-
-function getOrCreateSheet_(name, headers) {
-  var ss = spreadsheet_();
-  var sheet = ss.getSheetByName(name);
-  if (!sheet) {
-    sheet = ss.insertSheet(name);
-    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
-    sheet.setFrozenRows(1);
-  }
-  return sheet;
+  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (!active) throw new Error("Script property yo'q: SPREADSHEET_ID");
+  return active;
 }
 
 function prop_(key) {

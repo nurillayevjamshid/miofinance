@@ -4,7 +4,7 @@
   const CONFIG = window.MIO_CONFIG || {};
   const tg = window.Telegram && window.Telegram.WebApp;
   const inTelegram = !!(tg && tg.initData);
-  const CACHE_KEY = "mio_categories_v1";
+  const CACHE_KEY = "mio_categories_v2";
 
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -14,6 +14,8 @@
     currency: $("currency"),
     category: $("category"),
     categoryLabel: $("category-label"),
+    subField: $("subcategory-field"),
+    subcategory: $("subcategory"),
     comment: $("comment"),
     error: $("error"),
     notice: $("notice"),
@@ -26,7 +28,7 @@
   };
 
   let type = "kirim";
-  let categories = loadCachedCategories() || CONFIG.DEFAULT_CATEGORIES || { kirim: [], chiqim: [] };
+  let categories = loadCachedCategories() || CONFIG.DEFAULT_CATEGORIES || { kirim: [], chiqim: [], sub: {} };
   let sending = false;
 
   // ---------- Telegram ----------
@@ -64,7 +66,10 @@
     els.amount.value = formatNumber(digits);
     clearInvalid(els.amount);
   });
-  els.category.addEventListener("change", () => clearInvalid(els.category));
+  els.category.addEventListener("change", () => {
+    clearInvalid(els.category);
+    renderSubcategories();
+  });
   els.date.addEventListener("change", () => clearInvalid(els.date));
 
   els.again.addEventListener("click", resetForm);
@@ -74,19 +79,29 @@
   function setType(next) {
     type = next;
     els.segs.forEach((b) => b.setAttribute("aria-checked", String(b.dataset.type === type)));
-    els.categoryLabel.textContent = type === "kirim" ? "Kirim manbai" : "Chiqim turi";
+    els.categoryLabel.textContent = type === "kirim" ? "Kirim turi" : "Chiqim kategoriyasi";
     renderCategories();
   }
 
+  // Option matni chiroyli (trim), qiymati esa jadvaldagidek aynan.
+  function fillSelect(select, list, placeholderText) {
+    const prev = select.value;
+    select.innerHTML = "";
+    select.add(new Option(placeholderText, ""));
+    list.forEach((name) => select.add(new Option(name.trim(), name)));
+    select.value = list.includes(prev) ? prev : "";
+  }
+
   function renderCategories() {
-    const list = categories[type] || [];
-    const prev = els.category.value;
-    els.category.innerHTML = "";
-    const placeholder = new Option("Tanlang…", "");
-    placeholder.disabled = true;
-    els.category.add(placeholder);
-    list.forEach((name) => els.category.add(new Option(name, name)));
-    els.category.value = list.includes(prev) ? prev : "";
+    fillSelect(els.category, categories[type] || [], "Tanlang…");
+    els.category.options[0].disabled = true;
+    renderSubcategories();
+  }
+
+  function renderSubcategories() {
+    const subs = type === "chiqim" ? (categories.sub || {})[els.category.value] || [] : [];
+    els.subField.hidden = subs.length === 0;
+    fillSelect(els.subcategory, subs, "— tanlanmagan —");
   }
 
   async function refreshCategories() {
@@ -122,6 +137,7 @@
       date: els.date.value,
       type,
       category: els.category.value,
+      subcategory: els.subField.hidden ? "" : els.subcategory.value,
       amount,
       comment: els.comment.value.trim(),
       initData: inTelegram ? tg.initData : "",
@@ -179,7 +195,8 @@
 
   function showDone(p) {
     els.doneSummary.textContent =
-      (p.type === "kirim" ? "Kirim" : "Chiqim") + " · " + p.category + "\n" +
+      (p.type === "kirim" ? "Kirim" : "Chiqim") + " · " + p.category.trim() +
+      (p.subcategory ? " › " + p.subcategory.trim() : "") + "\n" +
       formatNumber(String(p.amount)) + " " + (CONFIG.CURRENCY || "") + "\n" +
       p.date.split("-").reverse().join(".");
     els.formView.hidden = true;
@@ -191,6 +208,7 @@
     els.amount.value = "";
     els.comment.value = "";
     els.category.value = "";
+    renderSubcategories();
     els.date.value = todayISO();
     hideError();
     els.doneView.hidden = true;

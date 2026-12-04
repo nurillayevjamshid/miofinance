@@ -42,8 +42,8 @@ Bot tokeni faqat Apps Script'ning Script Properties qismida turadi, repoga tushm
    - `GROUP_CHAT_ID` — guruh ID'si (pastda qanday topish yozilgan)
    - `WEBAPP_URL` — Mini App manzili (3-qadamdan keyin)
    - `ALLOWED_USER_IDS` — *(ixtiyoriy)* kiritishga ruxsat berilgan Telegram ID'lar, vergul bilan
-4. `createCategoriesSheet` funksiyasini bir marta ishga tushiring — «Kategoriyalar» varag'i yaratiladi.
-   Keyin kategoriyalarni shu varaqda o'zgartirasiz (A: `Kirim`/`Chiqim`, B: nomi), kod tegmaysiz.
+4. Ro'yxatlar jadvalning «Справочный» varag'idan olinadi (A — Доход, B — Расход, C/D — Категория → Подкатегория).
+   Yangi tur yoki kategoriya kerak bo'lsa, o'sha varaqqa qo'shasiz, kodga tegmaysiz.
 5. **Deploy → New deployment → Web app**: *Execute as: Me*, *Who has access: Anyone*. URL'ni nusxalang (`.../exec`).
 
 ### 2. Guruh
@@ -60,8 +60,15 @@ Bot tokeni faqat Apps Script'ning Script Properties qismida turadi, repoga tushm
 
 ## Jadval ustunlari
 
-Standart tartib: **Sana · Tur · Kategoriya · Summa · Izoh · Kiritdi · Telegram ID · Kiritilgan vaqt**,
-varaq nomi `Hisobot`. Boshqa tartib kerak bo'lsa, `Code.gs` dagi `SHEET_NAME` va `COLUMNS` ni o'zgartiring.
+Mini App faqat **A–F** ustunlarga yozadi, A ustunidagi (Сана) birinchi bo'sh qatorga.
+G/H dagi formulalarga (Недельный отчет, Месяц) tegmaydi.
+
+| Varaq | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|
+| **Доход** (Kirim) | Сана | Сумма | Касса — *bo'sh* | Тип дохода | Регион — *bo'sh* | Коммент |
+| **Расход** (Chiqim) | Сана | Сумма | Тип выхода — *bo'sh* | Категории | Подкатегории | Коммент |
+
+Tartibni o'zgartirish kerak bo'lsa — `Code.gs` dagi `SHEETS`.
 
 ## Kod o'zgarganda
 
