@@ -31,11 +31,57 @@
     addBtn: $("add-user-btn"),
     usersError: $("users-error"),
     usersList: $("users-list"),
+    themeBtn: $("theme-btn"),
   };
+
+  // Kunduzgi / tungi rejim: avval Telegram'dagi rejim olinadi;
+  // tugma bosilsa tanlov shu qurilmada eslab qolinadi.
+  const THEME_KEY = "mio-theme";
 
   if (tg) {
     tg.ready();
     tg.expand();
+    if (tg.onEvent) tg.onEvent("themeChanged", applyTheme);
+  }
+  applyTheme();
+  els.themeBtn.addEventListener("click", toggleTheme);
+
+  function savedScheme() {
+    try {
+      return localStorage.getItem(THEME_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function applyTheme() {
+    const saved = savedScheme();
+    const scheme = saved === "dark" || saved === "light" ? saved : tg && tg.colorScheme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.scheme = scheme;
+    els.themeBtn.setAttribute("aria-label", scheme === "dark" ? "Kunduzgi rejim" : "Tungi rejim");
+    if (!tg) return;
+    const css = getComputedStyle(document.documentElement);
+    const page = css.getPropertyValue("--page").trim();
+    const accent = css.getPropertyValue("--accent").trim();
+    try {
+      if (tg.isVersionAtLeast("6.1")) tg.setBackgroundColor(page);
+      if (tg.isVersionAtLeast("6.9")) tg.setHeaderColor(page);
+      if (tg.isVersionAtLeast("7.10")) tg.setBottomBarColor(page);
+      if (tg.MainButton && tg.MainButton.setParams) tg.MainButton.setParams({ color: accent, text_color: "#ffffff" });
+    } catch (e) {
+      // eski Telegram versiyalari
+    }
+  }
+
+  function toggleTheme() {
+    const next = document.documentElement.dataset.scheme === "dark" ? "light" : "dark";
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (e) {
+      // localStorage yo'q bo'lsa — faqat shu ochilishda
+    }
+    applyTheme();
+    haptic("selection");
   }
 
   // Telegram'dan tashqarida yoki sozlanmagan bo'lsa — hech narsa ko'rsatilmaydi.
@@ -326,7 +372,7 @@
   function userRow({ title, sub, owner, user }) {
     const li = document.createElement("li");
     const avatar = document.createElement("div");
-    avatar.className = "avatar" + (owner ? " owner" : "");
+    avatar.className = "avatar c" + avatarColor(owner ? (tg.initDataUnsafe && tg.initDataUnsafe.user) || {} : user);
     avatar.textContent = (title.replace(/^@/, "")[0] || "?").toUpperCase();
     const text = document.createElement("div");
     text.className = "user-text";
@@ -347,6 +393,14 @@
       li.append(rm);
     }
     return li;
+  }
+
+  // Telegram'dagidek: avatar rangi ID'ga qarab (7 ta rangdan biri).
+  function avatarColor(u) {
+    if (u && u.id) return Number(String(u.id).slice(-6)) % 7;
+    let h = 0;
+    for (const ch of (u && u.username) || "") h = (h * 31 + ch.charCodeAt(0)) % 7;
+    return h;
   }
 
   function userTitle(u) {
