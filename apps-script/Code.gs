@@ -76,7 +76,7 @@ function doPost(e) {
         allowed: true,
         isOwner: access.isOwner,
         categories: readCategories_(),
-        users: access.isOwner ? loadUsers_() : undefined,
+        users: access.isOwner ? fillMissingNames_() : undefined,
       });
     }
 
@@ -84,7 +84,7 @@ function doPost(e) {
 
     if (action.indexOf('users.') === 0) {
       if (!access.isOwner) throw new Error('Faqat asosiy admin foydalanuvchi qo\'sha oladi');
-      if (action === 'users.list') return json_({ ok: true, users: loadUsers_() });
+      if (action === 'users.list') return json_({ ok: true, users: fillMissingNames_() });
       if (action === 'users.add') return json_({ ok: true, users: addUser_(body.value) });
       if (action === 'users.remove') return json_({ ok: true, users: removeUser_(body.key) });
       throw new Error("Noma'lum amal");
@@ -185,6 +185,11 @@ function addUser_(value) {
   var entry;
   if (/^\d{5,15}$/.test(v)) {
     entry = { id: v, username: '', name: '' };
+    var info = lookupTelegramUser_(v);
+    if (info) {
+      entry.name = info.name;
+      entry.username = info.username;
+    }
   } else {
     var uname = v.replace(/^@/, '').replace(/^https?:\/\/t\.me\//i, '').toLowerCase();
     if (!/^[a-z0-9_]{4,32}$/.test(uname)) {
@@ -201,6 +206,45 @@ function addUser_(value) {
     if (dup) throw new Error("Bu foydalanuvchi ro'yxatda bor");
     entry.addedAt = new Date().toISOString();
     users.push(entry);
+  });
+}
+
+/**
+ * Telegram'dan ism va username'ni ID bo'yicha oladi (getChat).
+ * Faqat botga /start bosgan odamlar uchun ishlaydi; aks holda null.
+ * Username bo'yicha bunday so'rov Telegram'da yo'q — ism birinchi kirishda yoziladi.
+ */
+function lookupTelegramUser_(id) {
+  try {
+    var chat = tgApi_('getChat', { chat_id: id });
+    return {
+      name: [chat.first_name, chat.last_name].filter(Boolean).join(' '),
+      username: String(chat.username || '').toLowerCase(),
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** ID'si bor, lekin ismi yo'q yozuvlar uchun ismni Telegram'dan to'ldiradi. */
+function fillMissingNames_() {
+  var users = loadUsers_();
+  var found = {};
+  users.forEach(function (u) {
+    if (u.id && !u.name) {
+      var info = lookupTelegramUser_(u.id);
+      if (info && info.name) found[u.id] = info;
+    }
+  });
+  if (!Object.keys(found).length) return users;
+  return withUsersLock_(function (list) {
+    list.forEach(function (u) {
+      var info = found[u.id];
+      if (info) {
+        u.name = info.name;
+        if (info.username) u.username = info.username;
+      }
+    });
   });
 }
 

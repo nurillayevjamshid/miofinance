@@ -296,16 +296,31 @@
     });
   }
 
+  // Har bir qator: tepada nik (ism), pastida avval @username, keyin ID.
   function renderUsers() {
     els.usersList.innerHTML = "";
-    els.usersList.appendChild(userRow({ title: "Siz", sub: "Asosiy admin", owner: true }));
+    const me = (tg.initDataUnsafe && tg.initDataUnsafe.user) || {};
+    const owner = {
+      id: me.id ? String(me.id) : "",
+      username: me.username || "",
+      name: [me.first_name, me.last_name].filter(Boolean).join(" "),
+    };
+    els.usersList.appendChild(
+      userRow({ title: userTitle(owner), sub: userSub(owner, ["asosiy admin"]), owner: true })
+    );
     users.forEach((u) => {
-      const parts = [];
-      if (u.username) parts.push("@" + u.username);
-      if (u.id) parts.push("ID " + u.id);
-      if (!u.id) parts.push("hali kirmagan");
-      els.usersList.appendChild(userRow({ title: userTitle(u), sub: parts.join(" · "), user: u }));
+      els.usersList.appendChild(
+        userRow({ title: userTitle(u), sub: userSub(u, u.id ? [] : ["hali kirmagan"]), user: u })
+      );
     });
+  }
+
+  function userSub(u, extra) {
+    const title = userTitle(u);
+    const parts = [];
+    if (u.username && title !== "@" + u.username) parts.push("@" + u.username);
+    if (u.id && title !== "ID " + u.id) parts.push("ID " + u.id);
+    return parts.concat(extra || []).join(" · ");
   }
 
   function userRow({ title, sub, owner, user }) {
@@ -335,7 +350,7 @@
   }
 
   function userTitle(u) {
-    return u.name || (u.username ? "@" + u.username : "ID " + u.id);
+    return u.name || (u.username ? "@" + u.username : u.id ? "ID " + u.id : "Siz");
   }
 
   function userKey(u) {
