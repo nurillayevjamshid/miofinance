@@ -41,7 +41,7 @@ Bot tokeni faqat Apps Script'ning Script Properties qismida turadi, repoga tushm
    - `SPREADSHEET_ID` — jadval linkidagi `/d/<ID>/edit` qismi
    - `GROUP_CHAT_ID` — guruh ID'si (pastda qanday topish yozilgan)
    - `WEBAPP_URL` — Mini App manzili (3-qadamdan keyin)
-   - `ALLOWED_USER_IDS` — *(ixtiyoriy)* kiritishga ruxsat berilgan Telegram ID'lar, vergul bilan
+   - `OWNER_ID` — *(ixtiyoriy)* asosiy admin ID'si; bo'lmasa kodda yozilgan `2139071125`
 4. Ro'yxatlar jadvalning «Справочный» varag'idan olinadi (A — Доход, B — Расход, C/D — Категория → Подкатегория).
    Yangi tur yoki kategoriya kerak bo'lsa, o'sha varaqqa qo'shasiz, kodga tegmaysiz.
 5. **Deploy → New deployment → Web app**: *Execute as: Me*, *Who has access: Anyone*. URL'ni nusxalang (`.../exec`).
@@ -57,6 +57,15 @@ Bot tokeni faqat Apps Script'ning Script Properties qismida turadi, repoga tushm
    `https://nurillayevjamshid.github.io/miofinance/`
 3. Shu manzilni `WEBAPP_URL` ga yozing va Apps Script'da `setupBot` ni ishga tushiring —
    botda pastda «Kiritish» tugmasi paydo bo'ladi.
+
+## Kirish huquqi
+
+- Mini App'ni faqat **asosiy admin** (`2139071125`) va u qo'shgan odamlar ochadi.
+  Boshqalar «Sahifa ishlamayapti» degan sahifani ko'radi, yozuv ham qabul qilinmaydi.
+- Asosiy admin o'ng tepadagi **«User qo'shish»** tugmasi orqali `@username` yoki Telegram ID
+  bilan odam qo'shadi va ro'yxatdan chiqaradi. Username bilan qo'shilgan odam birinchi
+  kirganda uning ID'si ham saqlanadi (keyin username o'zgarsa ham kira oladi).
+- Ro'yxat Apps Script'ning Script Properties'idagi `USERS` kalitida saqlanadi.
 
 ## Jadval ustunlari
 

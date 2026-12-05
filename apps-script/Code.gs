@@ -12,7 +12,11 @@
  *                      (skript jadvalning o'zidan ochilgan bo'lsa, shart emas)
  *   GROUP_CHAT_ID    — guruh ID'si, masalan -1001234567890 (majburiy)
  *   WEBAPP_URL       — Mini App manzili (setupBot uchun)
- *   ALLOWED_USER_IDS — vergul bilan Telegram user ID'lar; bo'sh bo'lsa hamma qo'sha oladi
+ *   OWNER_ID         — (ixtiyoriy) asosiy admin Telegram ID'si; bo'lmasa DEFAULT_OWNER_ID
+ *
+ * Kirish huquqi: Mini App'ni faqat asosiy admin va u qo'shgan foydalanuvchilar
+ * ocha oladi. Ro'yxat Script Properties'dagi USERS kalitida (JSON) saqlanadi;
+ * uni faqat asosiy admin Mini App ichidagi «User qo'shish» oynasidan boshqaradi.
  */
 
 // ===================== Jadval tuzilishi =====================
@@ -43,50 +47,181 @@ var LOOKUP_SHEET_NAME = 'Справочный';
 
 var MAX_INIT_DATA_AGE_SEC = 24 * 60 * 60;
 
+var DEFAULT_OWNER_ID = '2139071125';
+var USERS_KEY = 'USERS';
+
 // ===================== HTTP =====================
 
-function doGet(e) {
-  var action = e && e.parameter && e.parameter.action;
-  if (action === 'categories') {
-    try {
-      return json_({ ok: true, categories: readCategories_() });
-    } catch (err) {
-      return json_({ ok: false, error: err.message });
-    }
-  }
+function doGet() {
   return json_({ ok: true, service: 'mio-finance' });
 }
 
+/**
+ * Barcha so'rovlar POST, tanasida { action, initData, ... }.
+ *   init          — kirish huquqi, kategoriyalar (va admin uchun ro'yxat)
+ *   submit        — yozuv qo'shish (action berilmasa ham shu)
+ *   users.list / users.add / users.remove — faqat asosiy admin
+ */
 function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-
     var user = verifyInitData_(body.initData);
-    assertAllowed_(user);
+    var access = accessFor_(user);
+    var action = body.action || 'submit';
 
-    var record = buildRecord_(body, user);
-
-    appendRow_(record);
-
-    // Jadvalga yozildi — xabarlardan biri yiqilsa ham yozuv saqlanib qoladi.
-    var warnings = [];
-    try {
-      sendMessage_(user.id, userMessage_(record));
-    } catch (err) {
-      warnings.push('bot: ' + err.message);
+    if (action === 'init') {
+      if (!access.allowed) return json_({ ok: true, allowed: false });
+      return json_({
+        ok: true,
+        allowed: true,
+        isOwner: access.isOwner,
+        categories: readCategories_(),
+        users: access.isOwner ? loadUsers_() : undefined,
+      });
     }
-    try {
-      sendMessage_(prop_('GROUP_CHAT_ID'), groupMessage_(record));
-    } catch (err) {
-      warnings.push('guruh: ' + err.message);
-    }
-    if (warnings.length) console.warn(warnings.join('; '));
 
-    return json_({ ok: true, warnings: warnings });
+    if (!access.allowed) throw new Error('Sahifa ishlamayapti');
+
+    if (action.indexOf('users.') === 0) {
+      if (!access.isOwner) throw new Error('Faqat asosiy admin foydalanuvchi qo\'sha oladi');
+      if (action === 'users.list') return json_({ ok: true, users: loadUsers_() });
+      if (action === 'users.add') return json_({ ok: true, users: addUser_(body.value) });
+      if (action === 'users.remove') return json_({ ok: true, users: removeUser_(body.key) });
+      throw new Error("Noma'lum amal");
+    }
+
+    if (action === 'submit') return json_(submit_(body, user));
+    throw new Error("Noma'lum amal");
   } catch (err) {
     console.error(err);
     return json_({ ok: false, error: err.message });
   }
+}
+
+function submit_(body, user) {
+  var record = buildRecord_(body, user);
+
+  appendRow_(record);
+
+  // Jadvalga yozildi — xabarlardan biri yiqilsa ham yozuv saqlanib qoladi.
+  var warnings = [];
+  try {
+    sendMessage_(user.id, userMessage_(record));
+  } catch (err) {
+    warnings.push('bot: ' + err.message);
+  }
+  try {
+    sendMessage_(prop_('GROUP_CHAT_ID'), groupMessage_(record));
+  } catch (err) {
+    warnings.push('guruh: ' + err.message);
+  }
+  if (warnings.length) console.warn(warnings.join('; '));
+
+  return { ok: true, warnings: warnings };
+}
+
+// ===================== Foydalanuvchilar =====================
+// Har bir yozuv: { id: '123' | '', username: 'ali' | '', name: '', addedAt: ISO }
+// Username bilan qo'shilgan odam birinchi marta kirganda uning ID'si ham yoziladi.
+
+function ownerId_() {
+  return PropertiesService.getScriptProperties().getProperty('OWNER_ID') || DEFAULT_OWNER_ID;
+}
+
+function accessFor_(user) {
+  var id = String(user.id);
+  if (id === ownerId_()) return { allowed: true, isOwner: true };
+
+  var uname = String(user.username || '').toLowerCase();
+  var users = loadUsers_();
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    var byId = u.id && u.id === id;
+    var byName = !u.id && u.username && uname && u.username === uname;
+    if (byId || byName) {
+      var name = [user.first_name, user.last_name].filter(Boolean).join(' ');
+      if (!u.id || u.name !== name || (uname && u.username !== uname)) {
+        rememberUser_(u.id ? 'id:' + u.id : '@' + u.username, id, uname, name);
+      }
+      return { allowed: true, isOwner: false };
+    }
+  }
+  return { allowed: false, isOwner: false };
+}
+
+function loadUsers_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(USERS_KEY);
+  try {
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveUsers_(users) {
+  PropertiesService.getScriptProperties().setProperty(USERS_KEY, JSON.stringify(users));
+}
+
+function withUsersLock_(fn) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var users = loadUsers_();
+    var result = fn(users);
+    saveUsers_(users);
+    return result === undefined ? users : result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function userKey_(u) {
+  return u.id ? 'id:' + u.id : '@' + u.username;
+}
+
+/** value: Telegram ID (raqam) yoki username (@ bilan yoki @siz). */
+function addUser_(value) {
+  var v = String(value || '').trim();
+  var entry;
+  if (/^\d{5,15}$/.test(v)) {
+    entry = { id: v, username: '', name: '' };
+  } else {
+    var uname = v.replace(/^@/, '').replace(/^https?:\/\/t\.me\//i, '').toLowerCase();
+    if (!/^[a-z0-9_]{4,32}$/.test(uname)) {
+      throw new Error("Username yoki ID noto'g'ri. Masalan: @username yoki 123456789");
+    }
+    entry = { id: '', username: uname, name: '' };
+  }
+  if (entry.id === ownerId_()) throw new Error('Bu asosiy admin, u allaqachon kira oladi');
+
+  return withUsersLock_(function (users) {
+    var dup = users.some(function (u) {
+      return (entry.id && u.id === entry.id) || (entry.username && u.username === entry.username);
+    });
+    if (dup) throw new Error("Bu foydalanuvchi ro'yxatda bor");
+    entry.addedAt = new Date().toISOString();
+    users.push(entry);
+  });
+}
+
+function removeUser_(key) {
+  return withUsersLock_(function (users) {
+    for (var i = users.length - 1; i >= 0; i--) {
+      if (userKey_(users[i]) === key) users.splice(i, 1);
+    }
+  });
+}
+
+function rememberUser_(key, id, uname, name) {
+  withUsersLock_(function (users) {
+    users.forEach(function (u) {
+      if (userKey_(u) === key) {
+        u.id = id;
+        if (uname) u.username = uname;
+        u.name = name;
+      }
+    });
+  });
 }
 
 // ===================== Yozuv =====================
@@ -295,15 +430,6 @@ function verifyInitData_(initData) {
   var user = params.user ? JSON.parse(params.user) : null;
   if (!user || !user.id) throw new Error('Foydalanuvchi aniqlanmadi');
   return user;
-}
-
-function assertAllowed_(user) {
-  var raw = PropertiesService.getScriptProperties().getProperty('ALLOWED_USER_IDS');
-  if (!raw || !raw.trim()) return;
-  var ids = raw.split(',').map(function (s) { return s.trim(); });
-  if (ids.indexOf(String(user.id)) === -1) {
-    throw new Error('Sizga ruxsat berilmagan (ID: ' + user.id + ')');
-  }
 }
 
 // ===================== Bir martalik sozlash =====================

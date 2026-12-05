@@ -8,8 +8,22 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main id="form-view">
-    <h1>Yangi yozuv</h1>
+  <section id="loading-view" class="center-view">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Yuklanmoqda…</p>
+  </section>
+
+  <section id="blocked-view" class="center-view" hidden>
+    <div class="blocked-icon" aria-hidden="true">!</div>
+    <h1>Sahifa ishlamayapti</h1>
+    <p>Hozircha bu sahifa mavjud emas.</p>
+  </section>
+
+  <main id="form-view" hidden>
+    <header class="topbar">
+      <h1>Yangi yozuv</h1>
+      <button id="users-btn" type="button" class="pill" hidden>User qo'shish</button>
+    </header>
 
     <div class="segmented" role="radiogroup" aria-label="Tur">
       <button type="button" class="seg" data-type="kirim" role="radio" aria-checked="true">Kirim</button>
@@ -45,10 +59,6 @@
     </label>
 
     <p id="error" class="error" hidden></p>
-    <p id="notice" class="notice" hidden></p>
-
-    <!-- Telegram ichida MainButton ishlatiladi, brauzerda shu tugma ko'rinadi -->
-    <button id="submit" type="button" class="primary" hidden>Yuborish</button>
   </main>
 
   <section id="done-view" hidden>
@@ -58,6 +68,23 @@
     <button id="again" type="button" class="primary">Yana qo'shish</button>
     <button id="close" type="button" class="ghost">Yopish</button>
   </section>
+
+  <div id="users-modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="users-title">
+      <div class="modal-head">
+        <h2 id="users-title">Foydalanuvchilar</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Yopish">×</button>
+      </div>
+      <p class="hint">Ro'yxatdagi odamlar Mini App'ni ochib, yozuv kirita oladi.</p>
+      <form id="add-user-form" class="add-row" autocomplete="off">
+        <input id="add-user-input" type="text" placeholder="@username yoki ID" autocapitalize="off" spellcheck="false" />
+        <button id="add-user-btn" type="submit" class="pill">Qo'shish</button>
+      </form>
+      <p id="users-error" class="error" hidden></p>
+      <ul id="users-list" class="users-list"></ul>
+    </div>
+  </div>
 
   <script src="config.js"></script>
   <script src="app.js"></script>

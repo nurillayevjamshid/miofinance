@@ -4,10 +4,14 @@
   const CONFIG = window.MIO_CONFIG || {};
   const tg = window.Telegram && window.Telegram.WebApp;
   const inTelegram = !!(tg && tg.initData);
-  const CACHE_KEY = "mio_categories_v2";
 
   const $ = (id) => document.getElementById(id);
   const els = {
+    loadingView: $("loading-view"),
+    blockedView: $("blocked-view"),
+    formView: $("form-view"),
+    doneView: $("done-view"),
+    usersBtn: $("users-btn"),
     segs: document.querySelectorAll(".seg"),
     date: $("date"),
     amount: $("amount"),
@@ -18,65 +22,112 @@
     subcategory: $("subcategory"),
     comment: $("comment"),
     error: $("error"),
-    notice: $("notice"),
-    submit: $("submit"),
-    formView: $("form-view"),
-    doneView: $("done-view"),
     doneSummary: $("done-summary"),
     again: $("again"),
     close: $("close"),
+    modal: $("users-modal"),
+    addForm: $("add-user-form"),
+    addInput: $("add-user-input"),
+    addBtn: $("add-user-btn"),
+    usersError: $("users-error"),
+    usersList: $("users-list"),
   };
 
-  let type = "kirim";
-  let categories = loadCachedCategories() || CONFIG.DEFAULT_CATEGORIES || { kirim: [], chiqim: [], sub: {} };
-  let sending = false;
-
-  // ---------- Telegram ----------
   if (tg) {
     tg.ready();
     tg.expand();
   }
 
-  const mainButton = inTelegram ? tg.MainButton : null;
-  if (mainButton) {
-    mainButton.setText("Yuborish");
-    mainButton.onClick(submit);
-    mainButton.show();
-  } else {
-    els.submit.hidden = false;
-    els.submit.addEventListener("click", submit);
-    showNotice("Bu sahifa Telegram bot ichida ochilishi kerak. Brauzerda faqat ko'rinishini tekshirish mumkin.");
+  // Telegram'dan tashqarida yoki sozlanmagan bo'lsa — hech narsa ko'rsatilmaydi.
+  if (!inTelegram || !CONFIG.API_URL) {
+    showView("blocked");
+    return;
   }
 
-  // ---------- Init ----------
-  els.currency.textContent = CONFIG.CURRENCY || "";
-  els.date.value = todayISO();
-  renderCategories();
-  refreshCategories();
+  let type = "kirim";
+  let categories = { kirim: [], chiqim: [], sub: {} };
+  let sending = false;
+  let users = [];
 
-  els.segs.forEach((btn) =>
-    btn.addEventListener("click", () => {
-      setType(btn.dataset.type);
-      haptic("selection");
-    })
-  );
+  const mainButton = tg.MainButton;
+  mainButton.setText("Yuborish");
+  mainButton.onClick(submit);
 
-  els.amount.addEventListener("input", () => {
-    const digits = els.amount.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 15);
-    els.amount.value = formatNumber(digits);
-    clearInvalid(els.amount);
-  });
-  els.category.addEventListener("change", () => {
-    clearInvalid(els.category);
-    renderSubcategories();
-  });
-  els.date.addEventListener("change", () => clearInvalid(els.date));
-  els.subcategory.addEventListener("change", () => clearInvalid(els.subcategory));
+  boot();
 
-  els.again.addEventListener("click", resetForm);
-  els.close.addEventListener("click", () => (tg ? tg.close() : resetForm()));
+  // ---------- API ----------
+  async function api(action, data) {
+    // text/plain — Apps Script uchun CORS preflight'siz so'rov.
+    const res = await fetch(CONFIG.API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action, initData: tg.initData }, data || {})),
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || "Noma'lum xato");
+    return json;
+  }
 
-  // ---------- Categories ----------
+  async function boot() {
+    let res;
+    try {
+      res = await api("init");
+    } catch (e) {
+      showView("blocked");
+      return;
+    }
+    if (!res.allowed) {
+      showView("blocked");
+      return;
+    }
+    categories = res.categories || categories;
+    if (res.isOwner) {
+      users = res.users || [];
+      els.usersBtn.hidden = false;
+      setupUsers();
+    }
+    setupForm();
+    showView("form");
+  }
+
+  function showView(name) {
+    els.loadingView.hidden = name !== "loading";
+    els.blockedView.hidden = name !== "blocked";
+    els.formView.hidden = name !== "form";
+    els.doneView.hidden = name !== "done";
+    if (inTelegram) {
+      if (name === "form" && els.modal.hidden) tg.MainButton.show();
+      else tg.MainButton.hide();
+    }
+  }
+
+  // ---------- Form ----------
+  function setupForm() {
+    els.currency.textContent = CONFIG.CURRENCY || "";
+    els.date.value = todayISO();
+    renderCategories();
+
+    els.segs.forEach((btn) =>
+      btn.addEventListener("click", () => {
+        setType(btn.dataset.type);
+        haptic("selection");
+      })
+    );
+    els.amount.addEventListener("input", () => {
+      const digits = els.amount.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 15);
+      els.amount.value = formatNumber(digits);
+      clearInvalid(els.amount);
+    });
+    els.category.addEventListener("change", () => {
+      clearInvalid(els.category);
+      renderSubcategories();
+    });
+    els.date.addEventListener("change", () => clearInvalid(els.date));
+    els.subcategory.addEventListener("change", () => clearInvalid(els.subcategory));
+    els.again.addEventListener("click", resetForm);
+    els.close.addEventListener("click", () => tg.close());
+  }
+
   function setType(next) {
     type = next;
     els.segs.forEach((b) => b.setAttribute("aria-checked", String(b.dataset.type === type)));
@@ -91,11 +142,11 @@
     select.add(new Option(placeholderText, ""));
     list.forEach((name) => select.add(new Option(name.trim(), name)));
     select.value = list.includes(prev) ? prev : "";
+    select.options[0].disabled = true;
   }
 
   function renderCategories() {
     fillSelect(els.category, categories[type] || [], "Tanlang…");
-    els.category.options[0].disabled = true;
     renderSubcategories();
   }
 
@@ -103,36 +154,11 @@
     const subs = type === "chiqim" ? (categories.sub || {})[els.category.value] || [] : [];
     els.subField.hidden = subs.length === 0;
     fillSelect(els.subcategory, subs, "Tanlang…");
-    els.subcategory.options[0].disabled = true;
     clearInvalid(els.subcategory);
   }
 
-  async function refreshCategories() {
-    if (!CONFIG.API_URL) return;
-    try {
-      const res = await fetch(CONFIG.API_URL + "?action=categories");
-      const data = await res.json();
-      if (data && data.ok && data.categories) {
-        categories = data.categories;
-        localStorage.setItem(CACHE_KEY, JSON.stringify(categories));
-        renderCategories();
-      }
-    } catch (e) {
-      // Tarmoq xatosi bo'lsa, keshdagi yoki standart ro'yxat qoladi.
-    }
-  }
-
-  function loadCachedCategories() {
-    try {
-      return JSON.parse(localStorage.getItem(CACHE_KEY));
-    } catch (e) {
-      return null;
-    }
-  }
-
-  // ---------- Submit ----------
   async function submit() {
-    if (sending) return;
+    if (sending || !els.modal.hidden) return;
     hideError();
 
     const amount = Number(els.amount.value.replace(/\D/g, ""));
@@ -143,7 +169,6 @@
       subcategory: els.subField.hidden ? "" : els.subcategory.value,
       amount,
       comment: els.comment.value.trim(),
-      initData: inTelegram ? tg.initData : "",
     };
 
     const bad = [];
@@ -161,25 +186,10 @@
       haptic("error");
       return;
     }
-    if (!CONFIG.API_URL) {
-      showError("API_URL sozlanmagan (webapp/config.js).");
-      return;
-    }
-    if (!inTelegram) {
-      showError("Yuborish faqat Telegram ichida ishlaydi.");
-      return;
-    }
 
     setSending(true);
     try {
-      // text/plain — Apps Script uchun CORS preflight'siz so'rov.
-      const res = await fetch(CONFIG.API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Noma'lum xato");
+      await api("submit", payload);
       haptic("success");
       showDone(payload);
     } catch (e) {
@@ -192,13 +202,8 @@
 
   function setSending(on) {
     sending = on;
-    if (mainButton) {
-      on ? mainButton.showProgress(false) : mainButton.hideProgress();
-      on ? mainButton.disable() : mainButton.enable();
-    } else {
-      els.submit.disabled = on;
-      els.submit.textContent = on ? "Yuborilmoqda…" : "Yuborish";
-    }
+    on ? mainButton.showProgress(false) : mainButton.hideProgress();
+    on ? mainButton.disable() : mainButton.enable();
   }
 
   function showDone(p) {
@@ -207,9 +212,7 @@
       (p.subcategory ? " › " + p.subcategory.trim() : "") + "\n" +
       formatNumber(String(p.amount)) + " " + (CONFIG.CURRENCY || "") + "\n" +
       p.date.split("-").reverse().join(".");
-    els.formView.hidden = true;
-    els.doneView.hidden = false;
-    if (mainButton) mainButton.hide();
+    showView("done");
   }
 
   function resetForm() {
@@ -219,9 +222,143 @@
     renderSubcategories();
     els.date.value = todayISO();
     hideError();
-    els.doneView.hidden = true;
-    els.formView.hidden = false;
-    if (mainButton) mainButton.show();
+    showView("form");
+  }
+
+  // ---------- Users (faqat asosiy admin) ----------
+  function setupUsers() {
+    els.usersBtn.addEventListener("click", openUsers);
+    els.modal.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", closeUsers));
+    els.addForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      addUser();
+    });
+    els.addInput.addEventListener("input", () => {
+      els.usersError.hidden = true;
+      clearInvalid(els.addInput);
+    });
+    renderUsers();
+  }
+
+  async function openUsers() {
+    els.modal.hidden = false;
+    tg.MainButton.hide();
+    els.usersError.hidden = true;
+    haptic("selection");
+    try {
+      users = (await api("users.list")).users || [];
+      renderUsers();
+    } catch (e) {
+      showUsersError(e.message);
+    }
+  }
+
+  function closeUsers() {
+    els.modal.hidden = true;
+    els.addInput.blur();
+    if (!els.formView.hidden) tg.MainButton.show();
+  }
+
+  async function addUser() {
+    const value = els.addInput.value.trim();
+    if (!value) {
+      els.addInput.classList.add("invalid");
+      els.addInput.focus();
+      return;
+    }
+    els.addBtn.disabled = true;
+    els.usersError.hidden = true;
+    try {
+      users = (await api("users.add", { value })).users || [];
+      els.addInput.value = "";
+      renderUsers();
+      haptic("success");
+    } catch (e) {
+      els.addInput.classList.add("invalid");
+      showUsersError(e.message);
+      haptic("error");
+    } finally {
+      els.addBtn.disabled = false;
+    }
+  }
+
+  function removeUser(u) {
+    const label = userTitle(u);
+    confirmAsync("«" + label + "» ro'yxatdan chiqarilsinmi? U Mini App'ni ocha olmay qoladi.").then(async (yes) => {
+      if (!yes) return;
+      try {
+        users = (await api("users.remove", { key: userKey(u) })).users || [];
+        renderUsers();
+        haptic("success");
+      } catch (e) {
+        showUsersError(e.message);
+      }
+    });
+  }
+
+  function renderUsers() {
+    els.usersList.innerHTML = "";
+    els.usersList.appendChild(userRow({ title: "Siz", sub: "Asosiy admin", owner: true }));
+    users.forEach((u) => {
+      const parts = [];
+      if (u.username) parts.push("@" + u.username);
+      if (u.id) parts.push("ID " + u.id);
+      if (!u.id) parts.push("hali kirmagan");
+      els.usersList.appendChild(userRow({ title: userTitle(u), sub: parts.join(" · "), user: u }));
+    });
+  }
+
+  function userRow({ title, sub, owner, user }) {
+    const li = document.createElement("li");
+    const avatar = document.createElement("div");
+    avatar.className = "avatar" + (owner ? " owner" : "");
+    avatar.textContent = (title.replace(/^@/, "")[0] || "?").toUpperCase();
+    const text = document.createElement("div");
+    text.className = "user-text";
+    const t = document.createElement("div");
+    t.className = "user-title";
+    t.textContent = title;
+    const s = document.createElement("div");
+    s.className = "user-sub";
+    s.textContent = sub;
+    text.append(t, s);
+    li.append(avatar, text);
+    if (user) {
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "remove-btn";
+      rm.textContent = "Chiqarish";
+      rm.addEventListener("click", () => removeUser(user));
+      li.append(rm);
+    }
+    return li;
+  }
+
+  function userTitle(u) {
+    return u.name || (u.username ? "@" + u.username : "ID " + u.id);
+  }
+
+  function userKey(u) {
+    return u.id ? "id:" + u.id : "@" + u.username;
+  }
+
+  function showUsersError(msg) {
+    els.usersError.textContent = msg;
+    els.usersError.hidden = false;
+  }
+
+  function confirmAsync(message) {
+    return new Promise((resolve) => {
+      if (tg.showConfirm) {
+        try {
+          tg.showConfirm(message, (ok) => resolve(!!ok));
+          return;
+        } catch (e) {
+          // eski Telegram versiyalari
+        }
+      }
+      resolve(window.confirm(message));
+    });
   }
 
   // ---------- Helpers ----------
@@ -242,15 +379,11 @@
   function hideError() {
     els.error.hidden = true;
   }
-  function showNotice(msg) {
-    els.notice.textContent = msg;
-    els.notice.hidden = false;
-  }
   function clearInvalid(el) {
     el.classList.remove("invalid");
   }
   function haptic(kind) {
-    if (!tg || !tg.HapticFeedback) return;
+    if (!tg.HapticFeedback) return;
     if (kind === "selection") tg.HapticFeedback.selectionChanged();
     else tg.HapticFeedback.notificationOccurred(kind);
   }
