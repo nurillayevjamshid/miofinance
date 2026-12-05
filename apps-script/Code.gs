@@ -30,6 +30,8 @@ var SHEETS = {
     name: 'Расход',
     // A Сана | B Сумма | C Тип выхода | D Категории | E Подкатегории | F Коммент
     row: function (r) { return [r.date, r.amount, '', r.category, r.subcategory, r.comment]; },
+    subColumn: 5, // E
+
   },
 };
 var DATE_FORMAT = 'dd.mm.yyyy';
@@ -106,10 +108,13 @@ function buildRecord_(body, user) {
   var category = String(body.category || '');
   if ((cats[type] || []).indexOf(category) === -1) throw new Error("Kategoriya noto'g'ri");
 
+  // Chiqim kategoriyasining podkategoriyalari bo'lsa, bittasini tanlash majburiy.
   var subcategory = '';
-  if (type === 'chiqim' && body.subcategory) {
-    subcategory = String(body.subcategory);
-    if ((cats.sub[category] || []).indexOf(subcategory) === -1) throw new Error("Podkategoriya noto'g'ri");
+  var subs = type === 'chiqim' ? cats.sub[category] || [] : [];
+  if (subs.length) {
+    subcategory = String(body.subcategory || '');
+    if (!subcategory) throw new Error('Podkategoriyani tanlang');
+    if (subs.indexOf(subcategory) === -1) throw new Error("Podkategoriya noto'g'ri");
   }
 
   var name = [user.first_name, user.last_name].filter(Boolean).join(' ');
@@ -119,6 +124,7 @@ function buildRecord_(body, user) {
     typeLabel: type === 'kirim' ? 'Kirim' : 'Chiqim',
     category: category,
     subcategory: subcategory,
+    subOptions: subs,
     amount: amount,
     comment: String(body.comment || '').trim().slice(0, 300),
     userId: user.id,
@@ -143,6 +149,19 @@ function appendRow_(record) {
 
     var values = cfg.row(record);
     var rowIndex = firstEmptyRow_(sheet);
+
+    // «Подкатегории» katagidagi ochiluvchi ro'yxat har bir qator uchun alohida
+    // qo'yilgan va jadvalda qo'lda kategoriya tanlanganda almashadi. Skript orqali
+    // yozilganda u almashmaydi, shuning uchun uni tanlangan kategoriyaga moslaymiz.
+    if (cfg.subColumn && record.subOptions && record.subOptions.length) {
+      sheet.getRange(rowIndex, cfg.subColumn).setDataValidation(
+        SpreadsheetApp.newDataValidation()
+          .requireValueInList(record.subOptions, true)
+          .setAllowInvalid(false)
+          .build()
+      );
+    }
+
     var range = sheet.getRange(rowIndex, 1, 1, values.length);
     range.setValues([values]);
     sheet.getRange(rowIndex, 1).setNumberFormat(DATE_FORMAT);

@@ -71,6 +71,7 @@
     renderSubcategories();
   });
   els.date.addEventListener("change", () => clearInvalid(els.date));
+  els.subcategory.addEventListener("change", () => clearInvalid(els.subcategory));
 
   els.again.addEventListener("click", resetForm);
   els.close.addEventListener("click", () => (tg ? tg.close() : resetForm()));
@@ -101,7 +102,9 @@
   function renderSubcategories() {
     const subs = type === "chiqim" ? (categories.sub || {})[els.category.value] || [] : [];
     els.subField.hidden = subs.length === 0;
-    fillSelect(els.subcategory, subs, "— tanlanmagan —");
+    fillSelect(els.subcategory, subs, "Tanlang…");
+    els.subcategory.options[0].disabled = true;
+    clearInvalid(els.subcategory);
   }
 
   async function refreshCategories() {
@@ -147,9 +150,14 @@
     if (!payload.date) bad.push(els.date);
     if (!amount) bad.push(els.amount);
     if (!payload.category) bad.push(els.category);
+    if (!els.subField.hidden && !payload.subcategory) bad.push(els.subcategory);
     if (bad.length) {
       bad.forEach((el) => el.classList.add("invalid"));
-      showError("Sana, summa va kategoriyani to'ldiring.");
+      showError(
+        els.subField.hidden
+          ? "Sana, summa va kategoriyani to'ldiring."
+          : "Sana, summa, kategoriya va podkategoriyani to'ldiring."
+      );
       haptic("error");
       return;
     }
